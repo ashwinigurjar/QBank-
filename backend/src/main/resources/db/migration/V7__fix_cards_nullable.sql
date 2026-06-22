@@ -1,7 +1,16 @@
--- V7: Make card columns nullable where entity doesn't provide values
+-- V7: Align cards table with Card entity (add missing columns, relax legacy ones)
 ALTER TABLE cards ALTER COLUMN pan_token DROP NOT NULL;
 ALTER TABLE cards ALTER COLUMN last_four DROP NOT NULL;
 ALTER TABLE cards ALTER COLUMN network DROP NOT NULL;
 ALTER TABLE cards ALTER COLUMN limits DROP NOT NULL;
-ALTER TABLE cards ALTER COLUMN card_network DROP NOT NULL;
-ALTER TABLE cards ALTER COLUMN masked_number DROP NOT NULL;
+
+ALTER TABLE cards ADD COLUMN card_network    VARCHAR(20);
+ALTER TABLE cards ADD COLUMN masked_number   VARCHAR(32);
+ALTER TABLE cards ADD COLUMN cardholder_name VARCHAR(255);
+ALTER TABLE cards ADD COLUMN expiry_date     DATE;
+ALTER TABLE cards ADD COLUMN pin_hash        VARCHAR(255);
+ALTER TABLE cards ADD COLUMN daily_limit     NUMERIC(18,2) NOT NULL DEFAULT 5000.00;
+ALTER TABLE cards ADD COLUMN monthly_limit   NUMERIC(18,2) NOT NULL DEFAULT 50000.00;
+ALTER TABLE cards ADD COLUMN alias           VARCHAR(255);
+ALTER TABLE cards ADD COLUMN created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE cards ADD COLUMN updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW();

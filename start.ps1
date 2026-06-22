@@ -1,4 +1,4 @@
-# start.ps1 — One-command startup for QBank (Windows PowerShell)
+﻿# start.ps1 — One-command startup for QBank (Windows PowerShell)
 # Usage: .\start.ps1            (normal start)
 #        .\start.ps1 -Clean     (rebuild without cache)
 #        .\start.ps1 -Stop      (stop all containers)

@@ -10,6 +10,8 @@ import com.qbank.dto.auth.LoginRequest;
 import com.qbank.dto.auth.OtpVerifyRequest;
 import com.qbank.dto.auth.RegisterRequest;
 import com.qbank.exception.QBankException;
+import com.qbank.domain.AccountMembership;
+import com.qbank.repository.AccountMembershipRepository;
 import com.qbank.repository.AccountRepository;
 import com.qbank.repository.CurrencyAccountRepository;
 import com.qbank.repository.IdentityRepository;
@@ -48,6 +50,7 @@ public class AuthService {
 
     private final IdentityRepository identityRepository;
     private final AccountRepository accountRepository;
+    private final AccountMembershipRepository accountMembershipRepository;
     private final CurrencyAccountRepository currencyAccountRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordResetTokenRepository passwordResetTokenRepository;
@@ -116,6 +119,16 @@ public class AuthService {
             .build();
         currencyAccountRepository.save(currencyAccount);
 
+        AccountMembership membership = AccountMembership.builder()
+            .clientId(DEMO_CLIENT_ID)
+            .identityId(identity.getId())
+            .accountId(account.getId())
+            .role("owner")
+            .status("active")
+            .joinedAt(Instant.now())
+            .build();
+        accountMembershipRepository.save(membership);
+
         String emailOtp = otpService.generateOtp();
         otpService.storeOtp(identity.getId(), "email", emailOtp);
         emailService.sendOtp(identity.getEmail(), emailOtp, "email");
@@ -174,7 +187,14 @@ public class AuthService {
             throw new QBankException("Invalid credentials", HttpStatus.UNAUTHORIZED);
         }
 
-        List<Account> accounts = accountRepository.findByIdentityId(identity.getId());
+        List<AccountMembership> identityMemberships =
+            accountMembershipRepository.findByClientIdAndIdentityId(DEMO_CLIENT_ID, identity.getId());
+        List<UUID> memberAccountIds = identityMemberships.stream()
+            .map(AccountMembership::getAccountId)
+            .collect(Collectors.toList());
+        List<Account> accounts = accountRepository.findAllById(memberAccountIds);
+        Map<UUID, String> roleByAccountId = identityMemberships.stream()
+            .collect(Collectors.toMap(AccountMembership::getAccountId, AccountMembership::getRole));
         List<Map<String, Object>> memberships = accounts.stream()
             .map(a -> {
                 Map<String, Object> m = new HashMap<>();
@@ -182,7 +202,7 @@ public class AuthService {
                 m.put("accountName", a.getAlias() != null ? a.getAlias()
                     : (a.getAccountType() != null ? a.getAccountType() : "Account"));
                 m.put("accountType", a.getAccountType() != null ? a.getAccountType() : "individual");
-                m.put("role", "owner");
+                m.put("role", roleByAccountId.getOrDefault(a.getId(), "owner"));
                 return m;
             })
             .collect(Collectors.toList());
