@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useKycStatus } from '../hooks/useKycStatus'
 import { useAuthStore } from '../store/authStore'
@@ -46,10 +46,19 @@ const statusConfig: Record<string, { icon: string; color: string; title: string;
 }
 
 export default function KycStatusPage() {
-  const { data, isLoading, refetch } = useKycStatus()
+  const { data, isLoading, isFetching, refetch } = useKycStatus()
   const { updateKycStatus } = useAuthStore()
   const navigate = useNavigate()
   const [showResubmit, setShowResubmit] = useState(false)
+
+  const status = data?.status ?? 'pending'
+
+  useEffect(() => {
+    if (!isLoading && !isFetching && status === 'approved') {
+      updateKycStatus('approved')
+      navigate('/dashboard')
+    }
+  }, [status, isLoading, isFetching, navigate, updateKycStatus])
 
   if (isLoading) {
     return (
@@ -59,14 +68,7 @@ export default function KycStatusPage() {
     )
   }
 
-  const status = data?.status ?? 'pending'
   const config = statusConfig[status] ?? statusConfig.pending
-
-  if (status === 'approved') {
-    updateKycStatus('approved')
-    navigate('/dashboard')
-    return null
-  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#0B4FD8] to-[#1a3a8f] flex items-center justify-center p-6">

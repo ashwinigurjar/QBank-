@@ -30,6 +30,13 @@ public class CustomerJwtFilter extends OncePerRequestFilter {
     private final IdentityRepository identityRepository;
 
     @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        // Admin routes are authenticated via Bearer token in JwtAuthFilter; applying
+        // the customer cookie filter would overwrite the admin auth with ROLE_USER.
+        return request.getRequestURI().startsWith("/api/admin/");
+    }
+
+    @Override
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {

@@ -6,7 +6,7 @@ export function useKycStatus() {
   const { user } = useAuthStore()
 
   return useQuery({
-    queryKey: ['kyc-status'],
+    queryKey: ['kyc-status', user?.accountId],
     queryFn: async () => {
       const res = await kycApi.getStatus()
       return res.data
