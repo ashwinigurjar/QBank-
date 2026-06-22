@@ -1,0 +1,327 @@
+name: QBank CI Pipeline
+
+on:
+  push:
+    branches: [main, develop, "feature/**", "fix/**"]
+  pull_request:
+    branches: [main, develop]
+
+env:
+  JAVA_VERSION: "21"
+  NODE_VERSION: "20"
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ${{ github.repository_owner }}/qbank
+
+jobs:
+  # ───────────────────────────────────────────────────────────────────────────
+  # Backend — Lint, Type-check, Test, Build
+  # ───────────────────────────────────────────────────────────────────────────
+  backend:
+    name: Backend (Java 21 / Spring Boot)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16.4-alpine
+        env:
+          POSTGRES_DB: qbank_test
+          POSTGRES_USER: qbank_test
+          POSTGRES_PASSWORD: qbank_test_secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qbank_test -d qbank_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7.2.6-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Java ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+          cache: maven
+
+      - name: Cache Maven repository
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-${{ hashFiles('backend/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-maven-
+
+      - name: Compile
+        working-directory: backend
+        run: mvn compile -q
+
+      - name: Run checkstyle (lint)
+        working-directory: backend
+        run: mvn checkstyle:check -q
+        continue-on-error: true
+
+      - name: Run unit tests
+        working-directory: backend
+        env:
+          SPRING_PROFILES_ACTIVE: test
+          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/qbank_test
+          SPRING_DATASOURCE_USERNAME: qbank_test
+          SPRING_DATASOURCE_PASSWORD: qbank_test_secret
+          SPRING_DATA_REDIS_HOST: localhost
+          SPRING_DATA_REDIS_PORT: 6379
+          SPRING_DATA_REDIS_PASSWORD: ""
+          APP_JWT_SECRET: dGVzdC1qd3Qtc2VjcmV0LWtleS10aGlzLWlzLWZvci10ZXN0cy1vbmx5LTMyY2hhcg==
+          APP_JWT_REFRESH_SECRET: dGVzdC1yZWZyZXNoLXNlY3JldC1rZXktZm9yLXRlc3RzLW9ubHktbXVzdC1iZS0zMmNoYXI=
+          APP_ADMIN_JWT_SECRET: dGVzdC1hZG1pbi1qd3Qtc2VjcmV0LWtleS1mb3ItdGVzdHMtb25seS0zMmNoYXJz
+          TOTP_ENCRYPTION_KEY: dGVzdC10b3RwLWVuY3J5cHRpb24ta2V5LTMyY2hhcnM=
+          MINIO_ENDPOINT: http://localhost:9000
+          MINIO_ACCESS_KEY: minioadmin
+          MINIO_SECRET_KEY: minioadmin_secret
+          QDRANT_URL: http://localhost:6333
+          APP_USE_MOCK_AI: "true"
+          APP_ALLOWED_ORIGINS: "http://localhost:3000"
+        run: mvn test -Dspring.profiles.active=test
+
+      - name: Package JAR (no tests)
+        working-directory: backend
+        run: mvn package -DskipTests -q
+
+      - name: Upload JAR artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-jar
+          path: backend/target/*.jar
+          retention-days: 7
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Customer Portal — Lint, Type-check, Build
+  # ───────────────────────────────────────────────────────────────────────────
+  frontend-customer:
+    name: Frontend Customer Portal (Node ${{ env.NODE_VERSION }})
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: frontend-customer
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend-customer/package.json
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: TypeScript type-check
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npm run lint
+        continue-on-error: true
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-customer-dist
+          path: frontend-customer/dist/
+          retention-days: 7
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Admin Portal — Lint, Type-check, Build
+  # ───────────────────────────────────────────────────────────────────────────
+  frontend-admin:
+    name: Frontend Admin Portal (Node ${{ env.NODE_VERSION }})
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: frontend-admin
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend-admin/package.json
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: TypeScript type-check
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npm run lint
+        continue-on-error: true
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-admin-dist
+          path: frontend-admin/dist/
+          retention-days: 7
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Docker Build Verification (builds all images, no push on PRs)
+  # ───────────────────────────────────────────────────────────────────────────
+  docker-build:
+    name: Docker Build Verification
+    runs-on: ubuntu-latest
+    needs: [backend, frontend-customer, frontend-admin]
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./devops/backend/Dockerfile
+          push: false
+          tags: qbank-backend:ci
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build frontend-customer image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend-customer
+          file: ./devops/frontend-customer/Dockerfile
+          push: false
+          tags: qbank-frontend-customer:ci
+          cache-from: type=gha,scope=frontend-customer
+          cache-to: type=gha,mode=max,scope=frontend-customer
+
+      - name: Build frontend-admin image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend-admin
+          file: ./devops/frontend-admin/Dockerfile
+          push: false
+          tags: qbank-frontend-admin:ci
+          cache-from: type=gha,scope=frontend-admin
+          cache-to: type=gha,mode=max,scope=frontend-admin
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Publish Docker Images to GHCR (main branch only)
+  # ───────────────────────────────────────────────────────────────────────────
+  docker-publish:
+    name: Publish Docker Images
+    runs-on: ubuntu-latest
+    needs: [backend, frontend-customer, frontend-admin]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata — backend
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-backend
+          tags: |
+            type=sha,prefix=sha-
+            type=ref,event=branch
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Extract metadata — frontend-customer
+        id: meta-customer
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-frontend-customer
+          tags: |
+            type=sha,prefix=sha-
+            type=ref,event=branch
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Extract metadata — frontend-admin
+        id: meta-admin
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-frontend-admin
+          tags: |
+            type=sha,prefix=sha-
+            type=ref,event=branch
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build & push backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./devops/backend/Dockerfile
+          push: true
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          labels: ${{ steps.meta-backend.outputs.labels }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build & push frontend-customer
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend-customer
+          file: ./devops/frontend-customer/Dockerfile
+          push: true
+          tags: ${{ steps.meta-customer.outputs.tags }}
+          labels: ${{ steps.meta-customer.outputs.labels }}
+          cache-from: type=gha,scope=frontend-customer
+          cache-to: type=gha,mode=max,scope=frontend-customer
+
+      - name: Build & push frontend-admin
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend-admin
+          file: ./devops/frontend-admin/Dockerfile
+          push: true
+          tags: ${{ steps.meta-admin.outputs.tags }}
+          labels: ${{ steps.meta-admin.outputs.labels }}
+          cache-from: type=gha,scope=frontend-admin
+          cache-to: type=gha,mode=max,scope=frontend-admin

@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Skill(run)",
+      "Skill(run:*)",
+      "PowerShell(docker --version)",
+      "PowerShell(docker compose version)",
+      "PowerShell(docker stop devops-mailhog-1)",
+      "PowerShell(docker ps --filter \"name=qbank-backend$\" --format \"table {{.Names}}\\\\t{{.Status}}\" 2>&1)",
+      "Bash(config\")",
+      "Bash(Test-Path \"C:\\\\Users\\\\AshwiniKhodre\\\\Downloads\\\\retierment projects\\\\qbank_v2_c6c987dc\\\\frontend\\\\frontend-admin\\\\src\\\\pages\\\\DashboardPage.tsx\")",
+      "PowerShell(docker rm qbank-frontend-admin 2>$null)",
+      "PowerShell(docker run -d --name qbank-frontend-admin -p 3001:80 --network devops_qbank-net qbank-admin-frontend)",
+      "PowerShell(docker exec qbank-postgres psql -U qbank -d qbank -c \"SELECT email, role, level, title FROM admin_users WHERE email LIKE '%qbank.demo%' ORDER BY role, level;\" 2>&1)",
+      "Bash(python3 -c \"import json,sys; d=json.load\\(sys.stdin\\); [print\\(k, v.get\\('Aliases'\\)\\) for k,v in d.items\\(\\)]\")",
+      "Bash(docker network *)"
+    ]
+  }
+}

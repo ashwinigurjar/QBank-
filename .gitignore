@@ -1,0 +1,59 @@
+# ── Environment & secrets ─────────────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+*.env
+
+# ── Java / Spring Boot (backend) ──────────────────────────────────────────────
+backend/target/
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+hs_err_pid*
+
+# ── Node.js / npm / yarn (frontend & database) ────────────────────────────────
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+package-lock.json.bak
+
+# ── Vite / React build outputs ────────────────────────────────────────────────
+frontend/dist/
+frontend/frontend-admin/dist/
+frontend/frontend-customer/dist/
+frontend/.vite/
+dist/
+build/
+.cache/
+
+# ── Prisma (database) ─────────────────────────────────────────────────────────
+database/prisma/migrations/**/*.sql.shadow
+database/.prisma/
+
+# ── Docker ────────────────────────────────────────────────────────────────────
+docker-compose.override.local.yml
+
+# ── IDEs ──────────────────────────────────────────────────────────────────────
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# ── OS ────────────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Logs ──────────────────────────────────────────────────────────────────────
+*.log
+logs/

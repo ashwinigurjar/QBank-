@@ -1,0 +1,14 @@
+# docker-compose.override.yml — local developer overrides
+# Automatically merged with docker-compose.yml when running `docker compose up`
+version: "3.9"
+
+services:
+  backend:
+    environment:
+      # Enable SQL logging in local dev
+      SPRING_JPA_SHOW_SQL: "true"
+      SPRING_JPA_PROPERTIES_HIBERNATE_FORMAT_SQL: "true"
+      # Reduce BCrypt cost for faster tests in dev
+      APP_BCRYPT_STRENGTH: "4"
+      LOGGING_LEVEL_COM_QBANK: DEBUG
+      LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY: DEBUG

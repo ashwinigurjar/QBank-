@@ -1,0 +1,247 @@
+version: "3.9"
+
+services:
+  # ─────────────────────────────────────────
+  # Database
+  # ─────────────────────────────────────────
+  postgres:
+    image: postgres:16.4-alpine
+    container_name: qbank-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-qbank}
+      POSTGRES_USER: ${POSTGRES_USER:-qbank}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-qbank_secret}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-qbank} -d ${POSTGRES_DB:-qbank}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - qbank-net
+
+  # ─────────────────────────────────────────
+  # Redis
+  # ─────────────────────────────────────────
+  redis:
+    image: redis:7.2.6-alpine
+    container_name: qbank-redis
+    restart: unless-stopped
+    command: redis-server --requirepass ${REDIS_PASSWORD:-redis_secret} --appendonly yes
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_secret}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - qbank-net
+
+  # ─────────────────────────────────────────
+  # MinIO (S3-compatible object storage)
+  # ─────────────────────────────────────────
+  minio:
+    image: minio/minio:latest
+    container_name: qbank-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - qbank-net
+
+  # ─────────────────────────────────────────
+  # MinIO Bucket Initialiser (init container)
+  # ─────────────────────────────────────────
+  minio-init:
+    image: minio/mc:latest
+    container_name: qbank-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
+    entrypoint: |
+      /bin/sh -c "
+        mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD};
+        mc mb -p local/kyc-documents;
+        mc mb -p local/statements;
+        echo 'MinIO buckets created successfully';
+      "
+    networks:
+      - qbank-net
+    restart: "no"
+
+  # ─────────────────────────────────────────
+  # Qdrant (Vector Database)
+  # ─────────────────────────────────────────
+  qdrant:
+    image: qdrant/qdrant:v1.12.1
+    container_name: qbank-qdrant
+    restart: unless-stopped
+    volumes:
+      - qdrant_data:/qdrant/storage
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':>/dev/tcp/localhost/6333' || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - qbank-net
+
+  # ─────────────────────────────────────────
+  # Mailpit (SMTP + Web UI for local email)
+  # ─────────────────────────────────────────
+  mailpit:
+    image: axllent/mailpit:v1.21.0
+    container_name: qbank-mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # Web UI
+    networks:
+      - qbank-net
+
+  # ─────────────────────────────────────────
+  # Spring Boot Backend
+  # ─────────────────────────────────────────
+  backend:
+    build:
+      context: ../backend
+      dockerfile: ../devops/backend/Dockerfile
+    container_name: qbank-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      qdrant:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      # Database
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-qbank}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-qbank}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-qbank_secret}
+      # Redis
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
+      # JWT Secrets
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET}
+      APP_JWT_SECRET: ${JWT_SECRET}
+      APP_JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      APP_ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET}
+      # MinIO / S3
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin_secret}
+      # Qdrant
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      # Anthropic AI
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      APP_USE_MOCK_AI: ${APP_USE_MOCK_AI:-true}
+      # TOTP
+      TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY}
+      # Mail
+      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_PORT: 1025
+      SPRING_MAIL_USERNAME: ${MAIL_USERNAME:-noreply@qbank.local}
+      SPRING_MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      # CORS
+      APP_ALLOWED_ORIGINS: ${APP_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:3001}
+    ports:
+      - "8080:8080"
+    volumes:
+      - backend_logs:/app/logs
+    networks:
+      - qbank-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/api/health || exit 1"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 90s
+
+  # ─────────────────────────────────────────
+  # Customer Portal (React + Nginx)
+  # ─────────────────────────────────────────
+  frontend-customer:
+    build:
+      context: ../frontend/frontend-customer
+      dockerfile: ../../devops/frontend-customer/Dockerfile
+    container_name: qbank-frontend-customer
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:80"
+    networks:
+      - qbank-net
+
+  # ─────────────────────────────────────────
+  # Admin Portal (React + Nginx)
+  # ─────────────────────────────────────────
+  frontend-admin:
+    build:
+      context: ../frontend/frontend-admin
+      dockerfile: ../../devops/frontend-admin/Dockerfile
+    container_name: qbank-frontend-admin
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3001:80"
+    networks:
+      - qbank-net
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  minio_data:
+    driver: local
+  qdrant_data:
+    driver: local
+  backend_logs:
+    driver: local
+
+networks:
+  qbank-net:
+    driver: bridge
